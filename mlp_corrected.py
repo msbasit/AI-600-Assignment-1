@@ -1,26 +1,23 @@
-"""
-=============================================================
-AI600 – Deep Learning  |  Assignment 1  |  Question 1 Part B
-Two-Layer MLP from Scratch — NumPy + Pandas
-Roll No: 25280025 / Name: Muhammad Sami Ul Basit
-=============================================================
+# MLP Implementation from Scratch using NumPy and Pandas
+#
+# AI600 – Deep Learning  |  Assignment 1  |  Question 1 Part B
+# Two-Layer MLP from Scratch — NumPy + Pandas
+# Roll No: 25280025 / Name: Muhammad Sami Ul Basit
 
-Network architecture:
-    Input (d=12) → Hidden Layer 1 (H1=12) → Hidden Layer 2 (H2=8) → Output (K=4)
+# Network architecture:
+#    Input (d=12) > Hidden Layer 1 (H1=12) > Hidden Layer 2 (H2=8) > Output (K=4)
 
-Experiments:
-    1. Sigmoid activation  — lr=0.5,  1000 iterations
-    2. ReLU   activation   — lr=0.05, 1000 iterations
+# Experiments:
+#    1. Sigmoid activation  — lr=0.5,  1000 iterations
+#    2. ReLU   activation   — lr=0.05, 1000 iterations
 
-REMARKS: 
-    - Normalization statistics are computed ONLY from the training split
-      (not from the full dataset) to prevent data leakage into validation.
-    - Sigmoid and Software functions are implemented in a numerically stable way to avoid overflow.
-    - Gradient magnitudes (mean absolute value of δ) are tracked for both layers to analyze vanishing gradients.
-    - Final results include training and validation accuracy/loss, as well as plots comparing sigmoid vs ReLU performance and gradient magnitudes.
-    - Increasing iterations to 1000 allows us to see the full training curve and convergence behavior for both activations.
-
-"""
+#Particulars of this implementation: 
+#    - Normalization statistics are computed ONLY from the training split
+#      (not from the full dataset) to prevent data leakage into validation.
+#    - Sigmoid and Software functions are implemented in a numerically stable way to avoid overflow.
+#    - Gradient magnitudes (mean absolute value of δ) are tracked for both layers to analyze vanishing gradients.
+#    - Final results include training and validation accuracy/loss, as well as plots comparing sigmoid vs ReLU performance and gradient magnitudes.
+#    - Increasing iterations to 1000 allows us to see the full training curve and convergence behavior for both activations.
 
 import numpy as np
 import pandas as pd
@@ -185,12 +182,6 @@ def _apply_preprocessing(df, norm_params, CATEGORICAL, NUMERIC, TARGET):
 
 # One Hot Encoding function to convert integer labels to one-hot vectors for cross-entropy loss
 def to_one_hot(y, K):
-    """
-    Convert integer labels to one-hot vectors.
-    e.g. y=2, K=4  →  [0, 0, 1, 0]
-
-    Used because cross-entropy loss needs one-hot targets.
-    """
     N  = len(y)
     oh = np.zeros((N, K), dtype=np.float32)
     oh[np.arange(N), y] = 1.0
@@ -198,13 +189,6 @@ def to_one_hot(y, K):
 
 # Activation functions and their derivatives for forward pass and backward pass
 def sigmoid(z):
-    """
-    g(z) = 1 / (1 + e^(-z))
-
-    Squashes any value into (0, 1).
-    Written in a numerically stable way to avoid overflow.
-    """
-    
     return np.where(
         z >= 0,
         1.0 / (1.0 + np.exp(-z)),
@@ -212,43 +196,15 @@ def sigmoid(z):
     )
 
 def sigmoid_derivative(a):
-    """
-    g'(z) = σ(z) · (1 - σ(z))
-
-    Takes a = sigmoid(z) as input (already computed in forward pass).
-    Maximum value is 0.25 — this is why gradients vanish with sigmoid.
-    """
     return a * (1.0 - a)
 
 def relu(z):
-    """
-    g(z) = max(0, z)
-
-    Passes positive values through unchanged, zeros out negatives.
-    """
     return np.maximum(0.0, z)
 
 def relu_derivative(z):
-    """
-    g'(z) = 1 if z > 0
-            0 if z ≤ 0
-
-    Takes z (pre-activation) as input.
-    Either passes gradient through completely (1) or kills it (0).
-    This is why ReLU does not suffer from vanishing gradients.
-    """
     return (z > 0).astype(np.float32)
 
 def softmax(z):
-    """
-    softmax(z)_k = e^z_k / Σ e^z_j
-
-    Converts raw scores into probabilities that sum to 1.
-    z is shifted by its max for numerical stability (same result, no overflow).
-
-    Input:  z  shape (N, K)
-    Output: shape (N, K)  — each row sums to 1
-    """
     z_shift = z - z.max(axis=1, keepdims=True)
     exp_z   = np.exp(z_shift)
     return exp_z / exp_z.sum(axis=1, keepdims=True)
@@ -256,15 +212,6 @@ def softmax(z):
 
 # Cross-entropy loss function for multi-class classification
 def cross_entropy_loss(y_hat, y_oh):
-    """
-    L = - (1/N) Σ Σ y_k · log(ŷ_k)
-
-    Since y is one-hot, only the log of the true class probability matters.
-    The 1e-12 prevents log(0) which would be -infinity.
-
-    y_hat: (N, K) predicted probabilities
-    y_oh:  (N, K) one-hot true labels
-    """
     N   = y_hat.shape[0]
     eps = 1e-12
     return -np.sum(y_oh * np.log(y_hat + eps)) / N
@@ -303,22 +250,8 @@ def initialize_weights(d, H1, H2, K, activation):
 
     return params
 
-
-# ─────────────────────────────────────────────────────────────
-# SECTION 8 — FORWARD PASS
-# ─────────────────────────────────────────────────────────────
-
+# Forward pass
 def forward_pass(X, params, activation):
-    """
-    Propagate input X through all three layers.
-
-    X shape:     (N, d)
-    X.T shape:   (d, N)   ← we transpose so matrix multiply works
-
-    Returns:
-        y_hat — predicted probabilities (N, K)
-        store — all intermediate values needed for backprop
-    """
     g = sigmoid if activation == 'sigmoid' else relu
 
     W1, b1 = params['W1'], params['b1']
@@ -350,19 +283,15 @@ def forward_pass(X, params, activation):
     return y_hat, store
 
 
-# ─────────────────────────────────────────────────────────────
-# SECTION 9 — BACKWARD PASS
-# ─────────────────────────────────────────────────────────────
-
+# Backward pass
 def backward_pass(y_oh, store, params, activation):
     """
     Compute gradients of the loss with respect to all weights and biases.
 
-    We work right to left: output layer -> layer 2 -> layer 1.
+    We work right to left: output layer > layer 2 > layer 1.
 
     Returns:
         grads — dict with dW1,db1, dW2,db2, dW3,db3
-                and delta1,delta2 (for gradient magnitude analysis)
     """
     N     = y_oh.shape[0]
     X     = store['X']
@@ -372,65 +301,45 @@ def backward_pass(y_oh, store, params, activation):
 
     W2, W3 = params['W2'], params['W3']
 
-    # ── Output layer ──────────────────────────────────────────
-    # δ³ = ŷ - y
-    # This is the beautiful combined gradient of softmax + cross-entropy.
-    # It says: for each class, how much did we over/under predict?
+    # Output Layer
     # shape: (N, K)
     delta3 = y_hat - y_oh                          # (N, K)
 
-    # ∂L/∂W³ = δ³ᵀ · a²ᵀ / N
-    # delta3.T:(K,N)  a2.T:(N,H2) → dW3:(K,H2)  same shape as W3 ✓
     dW3 = (delta3.T @ a2.T) / N                    # (K,  H2)
     db3 = delta3.sum(axis=0, keepdims=True).T / N  # (K,  1)
 
-    # ── Layer 2 ───────────────────────────────────────────────
-    # Step 1: send error back through W³
-    # ∂L/∂a² = W³ᵀ · δ³ᵀ
-    # W3.T:(H2,K)  delta3.T:(K,N) → dA2:(H2,N)
+    # 2nd Hidden Layer
+    # Get derivate of loss w.r.t. a^2 by sending error back through W^3
     dA2 = W3.T @ delta3.T                          # (H2, N)
 
-    # Step 2: send error back through activation g
-    # δ² = ∂L/∂a² ⊙ g'(z²)
-    # ⊙ means elementwise multiply
     if activation == 'sigmoid':
         delta2 = dA2 * sigmoid_derivative(a2)      # (H2, N)
     else:
         delta2 = dA2 * relu_derivative(z2)         # (H2, N)
 
-    # ∂L/∂W² = δ² · a¹ᵀ / N
-    # delta2:(H2,N)  a1.T:(N,H1) → dW2:(H2,H1) same shape as W2 ✓
     dW2 = (delta2 @ a1.T) / N                      # (H2, H1)
     db2 = delta2.sum(axis=1, keepdims=True) / N    # (H2, 1)
 
-    # ── Layer 1 ───────────────────────────────────────────────
-    # Step 1: send error back through W²
-    # ∂L/∂a¹ = W²ᵀ · δ²
-    # W2.T:(H1,H2)  delta2:(H2,N) → dA1:(H1,N)
+    # Layer 1
+    # Get derivative of loss w.r.t. a^1 by sending error back through W^2
     dA1 = W2.T @ delta2                            # (H1, N)
 
-    # Step 2: send error back through activation g
-    # δ¹ = ∂L/∂a¹ ⊙ g'(z¹)
     if activation == 'sigmoid':
         delta1 = dA1 * sigmoid_derivative(a1)      # (H1, N)
     else:
         delta1 = dA1 * relu_derivative(z1)         # (H1, N)
 
-    # ∂L/∂W¹ = δ¹ · Xᵀ / N
-    # delta1:(H1,N)  X:(N,d) → dW1:(H1,d) same shape as W1 ✓
     dW1 = (delta1 @ X) / N                         # (H1, d)
     db1 = delta1.sum(axis=1, keepdims=True) / N    # (H1, 1)
 
+    # Store gradients in a dict to return
     grads = {
         'dW1': dW1, 'db1': db1,
         'dW2': dW2, 'db2': db2,
-        'dW3': dW3, 'db3': db3,
-        'delta1': delta1,           # saved for gradient magnitude analysis
-        'delta2': delta2,
+        'dW3': dW3, 'db3': db3
     }
 
     return grads
-
 
 # Update weights using the calculated gradients and learning rate
 def update_weights(params, grads, lr):
@@ -451,7 +360,6 @@ def compute_accuracy(y_hat, y_true):
     """
     predictions = np.argmax(y_hat, axis=1)        # (N,)
     return np.mean(predictions == y_true)
-
 
 # Full training loop that combines forward pass, loss computation, backward pass, and weight updates.
 def train(X_train, y_train, X_val, y_val, H1, H2, K, activation, lr, n_iters):
@@ -482,11 +390,13 @@ def train(X_train, y_train, X_val, y_val, H1, H2, K, activation, lr, n_iters):
         'val_acc'     : [],
         'grad_mag_L1' : [],    # gradient magnitude at layer 1
         'grad_mag_L2' : [],    # gradient magnitude at layer 2
+        'dw1': [], 'dw2': [], 'dw3': [],
+        'db1': [], 'db2': [], 'db3': [] 
     }
 
     print(f"\n  {'Iter':>6}  {'Train Loss':>12}  {'Train Acc':>10}"
-          f"  {'Val Loss':>10}  {'Val Acc':>8}")
-    print(f"  {'─'*6}  {'─'*12}  {'─'*10}  {'─'*10}  {'─'*8}")
+          f"  {'Val Loss':>10}  {'Val Acc':>8}  {'dw1':>8}  {'dw2':>8}  {'dw3':>8}")
+    print(f"  {'─'*6}  {'─'*12}  {'─'*10}  {'─'*10}  {'─'*8}  {'─'*8}  {'─'*8}  {'─'*8}")
 
     for it in range(1, n_iters + 1):
 
@@ -510,7 +420,7 @@ def train(X_train, y_train, X_val, y_val, H1, H2, K, activation, lr, n_iters):
         loss_val     = cross_entropy_loss(y_hat_val, y_oh_val)
         acc_val      = compute_accuracy(y_hat_val, y_val)
 
-        # Gradient magnitudes — mean absolute value of δ at each layer
+        # Gradient magnitudes — mean absolute value of Weight gradients for each layer
         history['grad_mag_L1'].append(float(np.mean(np.abs(grads['dW1']))))
         history['grad_mag_L2'].append(float(np.mean(np.abs(grads['dW2']))))
 
@@ -519,9 +429,18 @@ def train(X_train, y_train, X_val, y_val, H1, H2, K, activation, lr, n_iters):
         history['train_acc'].append(float(acc_train))
         history['val_acc'].append(float(acc_val))
 
+        history['dw1'].append(float(np.mean(np.abs(grads['dW1']))))
+        history['dw2'].append(float(np.mean(np.abs(grads['dW2']))))
+        history['dw3'].append(float(np.mean(np.abs(grads['dW3']))))
+
+        history['db1'].append(float(np.mean(np.abs(grads['db1']))))
+        history['db2'].append(float(np.mean(np.abs(grads['db2']))))
+        history['db3'].append(float(np.mean(np.abs(grads['db3']))))
+
         if it % 50 == 0 or it == 1:
             print(f"  {it:>6}  {loss:>12.4f}  {acc_train:>10.4f}"
-                  f"  {loss_val:>10.4f}  {acc_val:>8.4f}")
+                  f"  {loss_val:>10.4f}  {acc_val:>8.4f}"
+                  f"  {history['dw1'][-1]:>8.4f}  {history['dw2'][-1]:>8.4f}  {history['dw3'][-1]:>8.4f}")
 
     return params, history
 
@@ -582,7 +501,7 @@ def plot_results(hist_sig, hist_relu, save_path='Part-b1.png'):
                 label='Layer 2 (closer to output)')
         ax.set_title(title, fontsize=12, fontweight='bold')
         ax.set_xlabel('Iteration')
-        ax.set_ylabel('Mean |δ|')
+        ax.set_ylabel('Mean |Weight Gradients|')
         ax.legend()
         ax.grid(True, alpha=0.3)
     plt.tight_layout()
@@ -633,10 +552,8 @@ if __name__ == '__main__':
               f"({100*n/len(y_train):.1f}%)")
 
     # Training loop for Sigmoid activation
-    print("\n" + "─" * 70)
-    print("  EXPERIMENT 1 — Sigmoid Activation")
-    print("  Learning rate: 0.5   |   Iterations: 1000")
-    print("─" * 70)
+    print("\n  EXPERIMENT 1 — Sigmoid Activation")
+    print("  Learning rate: 0.5, Iterations: 1000\n")
 
     params_sig, hist_sig = train(
         X_train, y_train, X_val, y_val,
