@@ -1,0 +1,584 @@
+\documentclass[12pt]{article}
+\usepackage{amsmath, amssymb, graphicx, float, booktabs, geometry, hyperref, xcolor}
+\geometry{margin=1in}
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue}
+\title{AI600 Assignment 1: Deep Learning\linebreak Two-Layer MLP from Scratch}
+\author{Muhammad Sami Ul Basit (25280025)}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Question 1: Data Analysis and Preprocessing}
+\subsection*{Part (a): Data Exploration and Preprocessing}
+\textbf{Dataset Overview:} The dataset consists of 41,348 rows and 7 columns, including two categorical features (\texttt{neighbourhood\_group}, \texttt{room\_type}), four numerical features (\texttt{minimum\_nights}, \texttt{amenity\_score}, \texttt{number\_of\_reviews}, \texttt{availability\_365}), and the target variable \texttt{price\_class} (multi-class: 0=Budget, 1=Moderate, 2=Premium, 3=Luxury).
+
+\textbf{Missing Value Counts:}
+\begin{verbatim}
+neighbourhood_group     839
+room_type               611
+minimum_nights         1322
+amenity_score           916
+number_of_reviews      1123
+availability_365        595
+price_class               0
+\end{verbatim}
+
+\textbf{Reason for Fixing Missing Data:}
+FIXING MISSING CATEGORICAL DATA
+For Categorical data we are filling missing values with Mode of the training dataset (80\% split). Categorical data has no numeric meaning and Mean/median don’t apply. Mode = most frequent category. This keeps distribution realistic.
+
+FIXING MISSING NUMERICAL DATA
+We fill missing numeric values with Median of the overall dataset. Why Median (not mean)?
+\begin{itemize}
+    \item Because median is robust to outliers.
+    \item Airbnb price-related features are skewed
+    \item Extreme values (e.g., 1000 minimum nights) won’t distort median
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{data_summary.png}
+    \caption{Summary statistics for numerical columns.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\textwidth]{missing_values.png}
+    \caption{Missing values per column.}
+\end{figure}
+
+\textbf{Missing Values:} Both categorical columns contain missing values, represented as empty strings. Numerical columns also have missing values. The missingness is approximately uniform across all classes, suggesting data is \textit{Missing Completely At Random} (MCAR).
+
+\textbf{Imputation Strategy:}
+\begin{itemize}
+    \item \textbf{Categorical:} Missing values are filled with the mode (most frequent value) of the training split.
+    \item \textbf{Numerical:} Missing values are filled with the median of the training split, as the median is robust to outliers.
+\end{itemize}
+
+\textbf{Class Imbalance:} The target variable is imbalanced, with the 'Moderate' class dominating and 'Luxury' being underrepresented. This can bias models toward the majority class.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\textwidth]{price_class_distribution.png}
+    \caption{Distribution of \texttt{price\_class} in the dataset.}
+\end{figure}
+
+\textbf{Encoding and Normalization:}
+\begin{itemize}
+    \item \textbf{One-hot encoding} is applied to categorical features due to their low cardinality.
+    \item \textbf{MinMax normalization} is used for numerical features, scaling them to [0, 1] for neural network compatibility.
+\end{itemize}
+
+\textbf{Feature-Target Relationships:} Boxplots and correlation analysis reveal that \texttt{amenity\_score} is highly predictive of \texttt{price\_class}, with near-perfect separation between classes. Other features show weak correlations.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{min_nights_vs_price_class.png}
+    \caption{Minimum Nights vs Price Class.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{amenity_score_vs_price_class.png}
+    \caption{Amenity Score vs Price Class.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{num_reviews_vs_price_class.png}
+    \caption{Number of Reviews vs Price Class.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{availability_vs_price_class.png}
+    \caption{Availability 365 vs Price Class.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{correlation_matrix.png}
+    \caption{Correlation matrix of numerical features.}
+\end{figure}
+
+\textbf{Correlation Matrix Analysis:}
+All correlations are very weak (close to 0), meaning these features are largely independent of each other. The strongest relationship is between number\_of\_reviews and availability\_365 at 0.17 — a slight positive correlation suggesting listings with more availability tend to accumulate more reviews, which makes intuitive sense. Similarly, minimum\_nights and availability\_365 show a mild positive correlation (0.13), hinting that listings requiring longer stays tend to be available more days of the year.
+The near-zero correlations involving amenity\_score (0.023, -0.03, 0.079) indicate that the number or quality of amenities has essentially no linear relationship with the other features.
+The slight negative correlation between minimum\_nights and number\_of\_reviews (-0.082) suggests listings with higher minimum night requirements get slightly fewer reviews, which is logical since stricter requirements reduce booking volume.
+Overall, none of these features are redundant with each other — there's no multicollinearity concern here.
+
+\textbf{Most Influential Feature: Amenity Score}
+This is clearly the standout predictor. The boxplot shows a near-perfect monotonic relationship with price class — Budget listings cluster around 0.1–0.2, Moderate around 0.3–0.5, Premium around 0.6–0.75, and Luxury around 0.8–0.95. The distributions have minimal overlap between adjacent classes, meaning amenity\_score alone could almost perfectly separate the price categories. This makes it the dominant feature for any classification model.
+
+\textbf{Is Amenity Score Suspiciously Dominant?}
+Yes — this should raise a red flag. The near-perfect class separation by amenity\_score suggests possible data leakage or target encoding. If amenity\_score was engineered using price information (e.g., counting amenities typical of luxury listings, or if the score was derived from the same source as the price labels), then the model would appear highly accurate but would fail to generalize. It's also possible the price\_class bins were constructed based on amenity\_score thresholds, which would make the relationship circular.
+Before relying on this feature, it would be worth investigating how amenity\_score was computed and confirming it was derived independently of the target variable. If it's legitimate, it's a genuinely strong feature — but the almost-too-clean separation warrants scrutiny.
+\section*{Part (b): Two-Layer MLP Implementation and Training}
+\subsection*{Network Architecture}
+\begin{itemize}
+    \item Input: $d=12$ (after one-hot encoding)
+    \item Hidden Layer 1: $H_1=12$
+    \item Hidden Layer 2: $H_2=8$
+    \item Output: $K=4$ (multi-class)
+\end{itemize}
+
+\textbf{Activation Functions:} Experiments are conducted with both Sigmoid and ReLU activations.
+
+\textbf{Training Details:}
+\begin{itemize}
+    \item Training/Validation split: 80/20, with normalization statistics computed only from the training split to avoid data leakage.
+    \item Training runs for 700 iterations for both activations.
+    \item Loss: Cross-entropy loss for multi-class classification.
+    \item Weight Initialization: Xavier for Sigmoid, He for ReLU.
+\end{itemize}
+
+\subsection*{Results and Analysis}
+\begin{table}[H]
+\centering
+\begin{tabular}{lcccccc}
+\toprule
+Activation & Train Acc & Val Acc & Test Acc & Train Loss & Val Loss & Test Loss \\
+\midrule
+Sigmoid & 0.796 & 0.798 & 0.428 & 0.543 & 0.541 & 1.813 \\
+ReLU    & 0.782 & 0.785 & 0.463 & 0.544 & 0.544 & 1.584 \\
+\bottomrule
+\end{tabular}
+\caption{Summary of accuracy and loss for both activations.}
+\end{table}
+
+\textbf{Gradient Magnitudes at Final Iteration:}
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Activation & Layer 1 & Layer 2 & Ratio L2/L1 \\
+\midrule
+Sigmoid & 0.000547 & 0.001358 & 2.481890 \\
+ReLU    & 0.002769 & 0.003188 & 1.151430 \\
+\bottomrule
+\end{tabular}
+\caption{Gradient magnitudes for each layer and their ratio at the final iteration.}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{results_part-b(a).png}
+    \caption{Gradient magnitudes per layer for Sigmoid and ReLU activations.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{results_part-b(b).png}
+    \caption{Accuracy curves for Sigmoid and ReLU activations.}
+\end{figure}
+
+\textbf{Gradient Analysis:} Sigmoid activation exhibits a higher ratio of gradient magnitudes between layers (2.48) compared to ReLU (1.15), indicating more pronounced vanishing gradients in the Sigmoid network.
+
+\section*{Part (c): Gradient-Based Feature Attribution}
+
+\textbf{Step 1: Gradient at the Output Layer}
+
+We start with:
+\[
+o_m = z^{(3)}_m
+\]
+
+Taking the derivative with respect to each component of $z^{(3)}$:
+\[
+\frac{\partial o_m}{\partial z^{(3)}_k} = \begin{cases} 1 & \text{if } k = m \\ 0 & \text{otherwise} \end{cases}
+\]
+
+In vector form, this is simply the \textbf{one-hot vector} at position m:
+\[
+\boxed{\delta^{(3)} = e_m \in \mathbb{R}^K}
+\]
+where $e_m = [0, \ldots, 0, 1, 0, \ldots, 0]^T$ with 1 at index m.
+
+\textit{Contrast with standard backprop:}
+\begin{itemize}
+    \item Standard: $\delta^{(3)} = \hat{y} - y$ (gradient of loss)
+    \item Attribution: $\delta^{(3)} = e_m$ (gradient of winning class score)
+\end{itemize}
+
+
+\textbf{Step 2: Gradient with Respect to $a^{(2)}$}
+
+The connection between $z^{(3)}$ and $a^{(2)}$ is:
+\[
+z^{(3)} = W^{(3)} a^{(2)} + b^{(3)}
+\]
+
+Applying the chain rule:
+\[
+\frac{\partial o_m}{\partial a^{(2)}} = \frac{\partial o_m}{\partial z^{(3)}} \cdot \frac{\partial z^{(3)}}{\partial a^{(2)}}
+\]
+
+Since $\frac{\partial z^{(3)}}{\partial a^{(2)}} = W^{(3)}$, we have:
+\[
+\frac{\partial o_m}{\partial a^{(2)}} = (W^{(3)})^T \delta^{(3)}
+\]
+
+Substituting $\delta^{(3)} = e_m$:
+\[
+\boxed{\frac{\partial o_m}{\partial a^{(2)}} = (W^{(3)})^T e_m \in \mathbb{R}^{H_2}}
+\]
+
+\textbf{Step 3: Gradient with Respect to $z^{(2)}$}
+
+The connection between $a^{(2)}$ and $z^{(2)}$ is element-wise:
+\[
+a^{(2)} = g(z^{(2)})
+\]
+where $g$ is the activation function (sigmoid or ReLU).
+
+Applying the chain rule element-wise:
+\[
+\frac{\partial o_m}{\partial z^{(2)}_j} = \frac{\partial o_m}{\partial a^{(2)}_j} \cdot g'(z^{(2)}_j)
+\]
+In vector form ($\odot$ denotes element-wise multiplication):
+\[
+\delta^{(2)} = \frac{\partial o_m}{\partial z^{(2)}} = \frac{\partial o_m}{\partial a^{(2)}} \odot g'(z^{(2)})
+\]
+Substituting from Step 2:
+\[
+\boxed{\delta^{(2)} = \left[(W^{(3)})^T e_m\right] \odot g'(z^{(2)}) \in \mathbb{R}^{H_2}}
+\]
+
+\textit{Activation derivatives:}
+\begin{itemize}
+    \item For Sigmoid: $g'(z) = \sigma(z)(1 - \sigma(z)) = a^{(2)} \odot (1 - a^{(2)})$
+    \item For ReLU: $g'(z) = \mathbb{1}[z > 0]$
+\end{itemize}
+
+\textbf{Step 4: Gradient with Respect to $a^{(1)}$}
+
+The connection between $z^{(2)}$ and $a^{(1)}$ is:
+\[
+z^{(2)} = W^{(2)} a^{(1)} + b^{(2)}
+\]
+
+Applying the chain rule:
+\[
+\frac{\partial o_m}{\partial a^{(1)}} = \frac{\partial o_m}{\partial z^{(2)}} \cdot \frac{\partial z^{(2)}}{\partial a^{(1)}}
+\]
+Since $\frac{\partial z^{(2)}}{\partial a^{(1)}} = W^{(2)}$:
+\[
+\frac{\partial o_m}{\partial a^{(1)}} = (W^{(2)})^T \delta^{(2)}
+\]
+Substituting $\delta^{(2)}$ from Step 3:
+\[
+\boxed{\frac{\partial o_m}{\partial a^{(1)}} = (W^{(2)})^T \left( (W^{(3)})^T e_m \odot g'(z^{(2)}) \right) \in \mathbb{R}^{H_1}}
+\]
+
+\textbf{Step 5: Gradient with Respect to $z^{(1)}$}
+
+The connection between $a^{(1)}$ and $z^{(1)}$ is element-wise:
+\[
+a^{(1)} = g(z^{(1)})
+\]
+Applying the chain rule element-wise:
+\[
+\delta^{(1)} = \frac{\partial o_m}{\partial z^{(1)}} = \frac{\partial o_m}{\partial a^{(1)}} \odot g'(z^{(1)})
+\]
+Substituting from Step 4:
+\[
+\boxed{\delta^{(1)} = (W^{(2)})^T \left( (W^{(3)})^T e_m \odot g'(z^{(2)}) \right) \odot g'(z^{(1)}) \in \mathbb{R}^{H_1}}
+\]
+
+\textbf{Step 6: Gradient with Respect to $x$ (Final Step)}
+
+The connection between $z^{(1)}$ and $x$ is:
+\[
+z^{(1)} = W^{(1)} x + b^{(1)}
+\]
+Applying the chain rule:
+\[
+\frac{\partial o_m}{\partial x_i} = \sum_{j=1}^{H_1} \frac{\partial o_m}{\partial z^{(1)}_j} \cdot \frac{\partial z^{(1)}_j}{\partial x_i}
+\]
+Since $\frac{\partial z^{(1)}_j}{\partial x_i} = W^{(1)}_{ji}$, in matrix form:
+\[
+\frac{\partial o_m}{\partial x} = (W^{(1)})^T \delta^{(1)}
+\]
+
+\textbf{This is the final answer:}
+\[
+\boxed{\frac{\partial o_m}{\partial x} = (W^{(1)})^T \delta^{(1)} \in \mathbb{R}^d}
+\]
+where $\delta^{(1)}$ is computed from the modified backward pass starting with $\delta^{(3)} = e_m$.
+
+This is a \textbf{right-to-left chain} of weight transposes and activation derivatives, driven by the one-hot vector $e_m$ at the winning class.
+
+\textbf{Feature Importance Score}
+
+For a single test instance, the importance of feature $x_i$ is:
+\[
+s_i = \left| \frac{\partial o_m}{\partial x_i} \right|
+\]
+We take the absolute value because we care about \textit{magnitude of influence}, not direction.
+\begin{itemize}
+    \item Sign (+/-): tells you whether increasing $x_i$ helps or hurts class m
+    \item Magnitude: tells you how strongly $x_i$ affects the prediction
+\end{itemize}
+
+\textbf{Global Feature Importance (Across All Training Data)}
+
+To get a global ranking of features, aggregate over all correctly classified training samples:
+\begin{enumerate}
+    \item For each correctly classified sample $n$:
+    \begin{enumerate}
+        \item Compute $\frac{\partial o_m^{(n)}}{\partial x^{(n)}}$ using the modified backward pass
+        \item Take absolute value: $\left| \frac{\partial o_m^{(n)}}{\partial x_i^{(n)}} \right|$
+    \end{enumerate}
+    \item Then average across all $N_{\text{correct}}$ samples:
+    \[
+    S_i = \frac{1}{N_{\text{correct}}} \sum_{n \in \text{correct}} \left| \frac{\partial o_m^{(n)}}{\partial x_i^{(n)}} \right|
+    \]
+\end{enumerate}
+Rank features by $S_i$ in descending order — the top features are most influential.
+
+\section*{Part (c)(b): Attribution Results and Example}
+
+\textbf{Attribution Results:}
+
+The following figure shows the gradient-based feature attribution for Sigmoid and ReLU activations:
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{part-c.png}
+    \caption{Gradient-based feature attribution for Sigmoid and ReLU activations.}
+\end{figure}
+
+\textbf{Pseudocode for Attribution Computation:}
+\begin{verbatim}
+ALGORITHM: Gradient-Based Feature Attribution
+
+INPUT:  
+    - Test instance x ∈ ℝᵈ
+    - Trained weights W⁽¹⁾, W⁽²⁾, W⁽³⁾ and biases b⁽¹⁾, b⁽²⁾, b⁽³⁾
+    - Activation function g(·) and its derivative g'(·)
+
+OUTPUT: 
+    - Feature importance scores s ∈ ℝᵈ
+
+STEP 1: Forward Pass (same as training)
+    z⁽¹⁾ = W⁽¹⁾x + b⁽¹⁾
+    a⁽¹⁾ = g(z⁽¹⁾)
+    z⁽²⁾ = W⁽²⁾a⁽¹⁾ + b⁽²⁾
+    a⁽²⁾ = g(z⁽²⁾)
+    z⁽³⁾ = W⁽³⁾a⁽²⁾ + b⁽³⁾
+    ŷ = softmax(z⁽³⁾)
+    # Store z⁽¹⁾, a⁽¹⁾, z⁽²⁾, a⁽²⁾ for backprop
+
+STEP 2: Identify Winning Class
+    m = argmax(ŷ)
+    # Create one-hot vector at position m
+    e_m = [0, ..., 0, 1, 0, ..., 0]  (length K, 1 at index m)
+
+STEP 3: Modified Backward Pass
+    # Start from e_m instead of (ŷ - y)
+    δ⁽³⁾ = e_m
+    # Layer 3 → Layer 2
+    δ⁽²⁾ = [(W⁽³⁾)ᵀ · δ⁽³⁾] ⊙ g'(z⁽²⁾)
+    # Layer 2 → Layer 1
+    δ⁽¹⁾ = [(W⁽²⁾)ᵀ · δ⁽²⁾] ⊙ g'(z⁽¹⁾)
+
+STEP 4: Compute Input Gradient (one extra step)
+    ∂o_m/∂x = (W⁽¹⁾)ᵀ · δ⁽¹⁾
+
+STEP 5: Feature Importance
+    for i = 1 to d:
+        s_i = |∂o_m/∂x_i|    # absolute value for ranking
+
+STEP 6: Rank Features
+    Sort features by s_i in descending order
+    Return ranked list
+
+─────────────────────────────────────────────────────────────────
+
+FOR GLOBAL IMPORTANCE (aggregate over training data):
+
+    Initialize: S = zeros(d)
+    n_correct = 0
+    for each training sample (x_n, y_n):
+        Run Steps 1-5 above to get s_n
+        # Only use correctly classified samples
+        if argmax(ŷ_n) == y_n:
+            S = S + s_n
+            n_correct = n_correct + 1
+    S = S / n_correct    # average across correct predictions
+    Rank features by S_i descending
+\end{verbatim}
+
+\textbf{Numerical Example:}
+
+Suppose for a luxury Airbnb listing, the input gradients are:
+\[
+\frac{\partial o_{\text{luxury}}}{\partial x_{\text{amenity\_score}}} = +0.82
+\quad \Rightarrow \quad \text{strongly increases luxury prediction}
+\]
+\[
+\frac{\partial o_{\text{luxury}}}{\partial x_{\text{minimum\_nights}}} = -0.03
+\quad \Rightarrow \quad \text{weakly decreases luxury prediction}
+\]
+\[
+\frac{\partial o_{\text{luxury}}}{\partial x_{\text{availability\_365}}} = +0.15
+\quad \Rightarrow \quad \text{moderately increases luxury prediction}
+\]
+\textbf{Interpretation:}
+\begin{itemize}
+    \item Amenity score is the dominant factor (|0.82|)
+    \item Minimum nights barely matters (|0.03|)
+    \item Availability has a moderate positive effect (|0.15|)
+\end{itemize}
+
+This tells us the network learned that high amenity scores are the strongest signal for luxury properties --- which matches domain intuition and the findings in Part A.
+
+\subsection*{Part D: Test Evaluation and Generalization Analysis}
+
+\subsubsection*{Reported Test Accuracy}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lcccccc}
+\hline
+\textbf{Activation} & \textbf{Train Acc} & \textbf{Val Acc} & \textbf{Test Acc} & \textbf{Train Loss} & \textbf{Val Loss} & \textbf{Test Loss} \\
+\hline
+Sigmoid & 0.7958 & 0.7976 & 0.4278 & 0.5433 & 0.5411 & 1.8131 \\
+ReLU    & 0.7818 & 0.7854 & 0.4631 & 0.5444 & 0.5441 & 1.5839 \\
+\hline
+\end{tabular}
+\caption{Summary of training, validation, and test performance for both activation functions.}
+\label{tab:results}
+\end{table}
+
+\subsubsection*{Comparison of Training, Validation, and Test Performance}
+
+Both models exhibit a striking and consistent pattern: training and validation accuracies are tightly coupled and reasonably high ($\approx 0.79$--$0.80$), while test accuracy drops dramatically to $0.4278$ (Sigmoid) and $0.4631$ (ReLU). Correspondingly, the test loss is more than three times larger than the training loss in both cases. This sharp divergence between in-distribution performance (train/val) and out-of-distribution performance (test) is a hallmark of a \textbf{distribution shift} between the training and test sets, rather than classical overfitting. In classical overfitting, one typically observes a gap between training and validation performance — here, however, training and validation losses are nearly identical ($0.5433$ vs $0.5411$ for Sigmoid), which rules out overfitting as the primary cause.
+
+\subsubsection*{Root Cause Analysis}
+
+\paragraph{Evidence from EDA (Part A).}
+The EDA revealed that \texttt{amenity\_score} is by far the most numerically dominant feature, with a distribution and range that may differ substantially between the train and test splits. If the test set contains listings whose \texttt{amenity\_score} values lie outside or in a different region of the distribution seen during training, the model's learned decision boundaries — which are heavily anchored to this feature — will fail to generalize. Furthermore, the class distribution analysis showed potential imbalance across the four price classes, and if this imbalance is not reflected proportionally in the test set, the model's prior learned from training will be miscalibrated at test time.
+
+\paragraph{Evidence from Gradient-Based Feature Attribution (Part C).}
+The feature attribution results (Figure~\ref{fig:partc}) reveal a decisive finding: \texttt{amenity\_score} dominates all other features by an overwhelming margin under both activation functions (Sigmoid: $4.0872$, ReLU: $4.1050$), while all other features have attribution scores below $1.5$. This extreme concentration of predictive signal in a single feature makes the model \textbf{highly sensitive to any distributional shift in \texttt{amenity\_score}} between train and test sets. A model that relies almost exclusively on one feature is, by construction, brittle — any systematic difference in how that feature is distributed in the test set will cause catastrophic degradation in accuracy.
+
+Additionally, the ReLU network assigns substantially higher attributions to geographic features (\texttt{neighbourhood\_group\_Queens}: $1.4485$, \texttt{neighbourhood\_group\_Brooklyn}: $1.2771$) and \texttt{minimum\_nights} ($1.3638$) compared to the Sigmoid network. This suggests the ReLU network learned a more distributed representation, which may partly explain its marginally better test accuracy ($0.4631$ vs $0.4278$).
+
+\subsubsection*{Why the Model Performs Well on Training but Fails on the Test Set}
+
+The model performs well on the training and validation sets because both are drawn from the same underlying distribution, and the model has successfully learned to exploit \texttt{amenity\_score} as a near-sufficient statistic for price class within that distribution. However, the test set likely represents a different distributional regime — possibly listings from different time periods, boroughs, or data collection conditions — where the relationship between \texttt{amenity\_score} and \texttt{price\_class} does not hold in the same way. Since the model has not learned to leverage the complementary information in other features (as confirmed by their low attribution scores under Sigmoid), it has no fallback when its primary feature fails to discriminate.
+
+In essence, the model has learned a \textbf{spurious or context-specific correlation} rather than a robust, generalizable mapping from features to price class.
+
+\subsubsection*{Suggested Mitigation Strategy}
+
+The most principled mitigation strategy is \textbf{feature regularization combined with data augmentation or adversarial reweighting}:
+
+\begin{enumerate}
+    \item \textbf{Reduce over-reliance on \texttt{amenity\_score}} by applying $L_1$ or $L_2$ regularization, or by using dropout on the input layer, which forces the network to distribute its reliance across multiple features rather than concentrating on one.
+    
+    \item \textbf{Domain-invariant training}: If the train/test split reflects a domain shift (e.g., different boroughs or time periods), techniques such as domain adversarial training or importance reweighting can be used to learn representations that are invariant to the source of the data.
+    
+    \item \textbf{Feature normalization audit}: Re-examine the normalization pipeline to ensure the test set is normalized using the \emph{training set statistics} (mean and standard deviation computed on train only). If test set normalization was applied independently, this alone can introduce a systematic shift in \texttt{amenity\_score} and other numerical features.
+\end{enumerate}
+
+The core insight is that a model achieving high training accuracy by concentrating gradient signal on a single dominant feature is not learning a \emph{generalizable} decision function — it is learning a shortcut that is fragile to any change in the data-generating process.
+
+\section*{Question 2: Bias Gradients, Parameter Sharing, and Activation Effects}
+
+\subsection*{Network Setup}
+
+The forward pass is defined as:
+\begin{align}
+    \vec{a}^{(1)} &= W\vec{x} + \vec{b} \\
+    \vec{x}^{(1)} &= g\!\left(\vec{a}^{(1)}\right) \\
+    \vec{a}^{(2)} &= U\vec{x}^{(1)} + \vec{b} \\
+    \hat{\vec{y}} &= g_1\!\left(\vec{a}^{(2)}\right) \\
+    L &= \ell(\hat{\vec{y}},\, \vec{y})
+\end{align}
+where the \emph{same} bias vector $\vec{b} \in \mathbb{R}^{m}$ (with $m = k$) appears in both affine transformations.
+
+\subsection*{Part 1: Gradient of the Loss w.r.t.\ the Shared Bias $\vec{b}$}
+
+\paragraph{Step 1 – Define the error signals.}
+Following the backpropagation notation from class, define the delta (error signal) at each layer as
+\[
+    \vec{\delta}^{(\ell)} = \frac{\partial L}{\partial \vec{a}^{(\ell)}}.
+\]
+
+\paragraph{Step 2 – Output layer delta $\vec{\delta}^{(2)}$.}
+By the chain rule:
+\[
+    \vec{\delta}^{(2)}
+    = \frac{\partial L}{\partial \vec{a}^{(2)}}
+    = \frac{\partial L}{\partial \hat{\vec{y}}} \odot g_1'\!\left(\vec{a}^{(2)}\right),
+\]
+where $\odot$ denotes element-wise multiplication and $g_1'$ is the element-wise derivative of the output activation.
+
+\paragraph{Step 3 – Hidden layer delta $\vec{\delta}^{(1)}$.}
+Propagating the error backward through the second layer:
+\[
+    \vec{\delta}^{(1)}
+    = \frac{\partial L}{\partial \vec{a}^{(1)}}
+    = \left(U^{\top}\vec{\delta}^{(2)}\right) \odot g'\!\left(\vec{a}^{(1)}\right).
+\]
+
+\paragraph{Step 4 – Identify all paths through which $\vec{b}$ influences $L$.}
+Because the same $\vec{b}$ is used in both layers, it influences the loss via \emph{two distinct computational paths}:
+\begin{itemize}
+    \item \textbf{Path 1 (direct, layer 2):} $\vec{b} \;\longrightarrow\; \vec{a}^{(2)} \;\longrightarrow\; \hat{\vec{y}} \;\longrightarrow\; L$
+    \item \textbf{Path 2 (indirect, layer 1):} $\vec{b} \;\longrightarrow\; \vec{a}^{(1)} \;\longrightarrow\; \vec{x}^{(1)} \;\longrightarrow\; \vec{a}^{(2)} \;\longrightarrow\; \hat{\vec{y}} \;\longrightarrow\; L$
+\end{itemize}
+
+\paragraph{Step 5 – Apply the chain rule along each path.}
+
+\noindent\textit{Contribution from Path 1:}
+\[
+    \left.\frac{\partial L}{\partial \vec{b}}\right|_{\text{path 1}}
+    = \frac{\partial L}{\partial \vec{a}^{(2)}}\cdot\frac{\partial \vec{a}^{(2)}}{\partial \vec{b}}
+    = \vec{\delta}^{(2)} \cdot \mathbf{I}
+    = \vec{\delta}^{(2)}.
+\]
+
+\noindent\textit{Contribution from Path 2:}
+\[
+    \left.\frac{\partial L}{\partial \vec{b}}\right|_{\text{path 2}}
+    = \frac{\partial L}{\partial \vec{a}^{(1)}}\cdot\frac{\partial \vec{a}^{(1)}}{\partial \vec{b}}
+    = \vec{\delta}^{(1)} \cdot \mathbf{I}
+    = \vec{\delta}^{(1)}.
+\]
+
+\paragraph{Step 6 – Combine contributions (total derivative).}
+Since $\vec{b}$ is a \emph{single shared parameter}, its total gradient is the \textbf{sum of the contributions from all paths}:
+\begin{equation}
+\boxed{
+    \frac{\partial L}{\partial \vec{b}}
+    = \vec{\delta}^{(1)} + \vec{\delta}^{(2)}
+    = \left[\left(U^{\top}\vec{\delta}^{(2)}\right) \odot g'\!\left(\vec{a}^{(1)}\right)\right]
+    + \left[\frac{\partial L}{\partial \hat{\vec{y}}} \odot g_1'\!\left(\vec{a}^{(2)}\right)\right].
+}
+\end{equation}
+
+This is the standard backpropagation update for each layer's bias, now \emph{summed} because the parameter is shared. This is a direct application of the multivariate chain rule: when a parameter node has multiple outgoing edges in the computation graph, all gradient contributions must be accumulated.
+
+\subsection*{Part 2: Effect of Bias Sharing on Optimization and Convergence}
+
+\paragraph{Answer: Yes, bias sharing affects convergence speed and stability.}
+
+The key reasons are as follows:
+
+\begin{enumerate}
+    \item \textbf{Gradient magnitude scaling.}
+    In the independent-bias model, $\vec{b}_1$ receives only $\vec{\delta}^{(1)}$ and $\vec{b}_2$ receives only $\vec{\delta}^{(2)}$. In the shared model, $\vec{b}$ receives $\vec{\delta}^{(1)} + \vec{\delta}^{(2)}$, so the effective gradient magnitude is larger. This inflated gradient can cause larger updates per step, potentially destabilizing training or requiring a smaller learning rate to maintain stability.
+
+    \item \textbf{Parameter coupling.}
+    In the independent model, $\vec{b}_1$ and $\vec{b}_2$ are free to adapt independently to the needs of each layer. Sharing $\vec{b}$ couples the two layers: any update to $\vec{b}$ must simultaneously serve the affine transformation at both layers. This reduces the effective degrees of freedom of the model and can create conflicting gradient signals (e.g., $\vec{\delta}^{(1)}$ and $\vec{\delta}^{(2)}$ may point in different directions), leading to slower convergence or oscillatory behavior.
+
+    \item \textbf{Conditioning of the optimization problem.}
+    Parameter coupling generally worsens the conditioning of the Hessian of the loss with respect to the shared parameter, making gradient-based optimization less efficient compared to the fully independent parameterization.
+\end{enumerate}
+
+In summary, bias sharing reduces model flexibility, inflates gradient magnitudes due to contributions from multiple paths, and couples layer-wise optimization objectives — all of which can negatively affect convergence speed and training stability relative to an independent-bias model.
+
+\end{document}
